@@ -23,3 +23,11 @@ export const SERVICE_PRICES = {
   Consultation: 200,
   "Review Patient": 100,
 };
+
+export function getServicePrice(service) {
+  return SERVICE_PRICES[service] ?? 0;
+}
+
+export function calculateServiceTotal(selectedServices = []) {
+  return selectedServices.reduce((total, service) => total + getServicePrice(service), 0);
+}

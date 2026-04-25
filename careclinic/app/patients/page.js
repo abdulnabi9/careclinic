@@ -1,13 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, Suspense } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
-import { SERVICES } from "@/lib/services";
+import Modal from "@/components/Modal";
+import ServiceSelector from "@/components/ServiceSelector";
+import { calculateServiceTotal } from "@/lib/services";
 
-export default function PatientsPage() {
+// Separate component for search params to wrap in Suspense
+function PatientsContent({ isAddModalOpen }) {
   const router = useRouter();
+  const pathname = usePathname();
+
   const [user, setUser] = useState(null);
   const [role, setRole] = useState(null);
   const [patients, setPatients] = useState([]);
@@ -19,14 +24,23 @@ export default function PatientsPage() {
   const [mobile, setMobile] = useState("");
   const [area, setArea] = useState("");
   const [selectedServices, setSelectedServices] = useState([]);
-  const [totalAmount, setTotalAmount] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isAdmin = role === "admin";
+
+  const totalAmount = useMemo(
+    () => calculateServiceTotal(selectedServices),
+    [selectedServices]
+  );
 
   useEffect(() => {
     let mounted = true;
 
     async function init() {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
       if (!session) {
         router.replace("/login");
         return;
@@ -44,9 +58,20 @@ export default function PatientsPage() {
       if (!mounted) return;
       setRole(userError || !userData ? "worker" : userData.role);
 
-      await loadPatients();
+      const { data, error: patientsError } = await supabase
+        .from("patients")
+        .select("*")
+        .order("created_at", { ascending: false });
 
-      if (mounted) setLoading(false);
+      if (!mounted) return;
+
+      if (patientsError) {
+        setError("Failed to load patients");
+      } else {
+        setPatients(data || []);
+      }
+
+      setLoading(false);
     }
 
     init();
@@ -56,25 +81,29 @@ export default function PatientsPage() {
     };
   }, [router]);
 
-  async function loadPatients() {
-    const { data, error } = await supabase
-      .from("patients")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      setError("Failed to load patients");
-    } else {
-      setPatients(data || []);
-    }
+  function toggleService(service) {
+    setSelectedServices((currentServices) =>
+      currentServices.includes(service)
+        ? currentServices.filter((current) => current !== service)
+        : [...currentServices, service]
+    );
   }
 
-  function toggleService(service) {
-    setSelectedServices((prev) =>
-      prev.includes(service)
-        ? prev.filter((s) => s !== service)
-        : [...prev, service]
-    );
+  function resetForm() {
+    setName("");
+    setAge("");
+    setMobile("");
+    setArea("");
+    setSelectedServices([]);
+  }
+
+  function closeModal() {
+    resetForm();
+    router.replace(pathname);
+  }
+
+  function openModal() {
+    router.push(`${pathname}?add=1`);
   }
 
   async function handleSubmit(e) {
@@ -82,14 +111,19 @@ export default function PatientsPage() {
     setError("");
     setSubmitting(true);
 
+    if (!user) {
+      setSubmitting(false);
+      setError("Session expired. Please login again.");
+      return;
+    }
+
     const payload = {
       name: name.trim(),
       age: age ? parseInt(age, 10) : null,
       mobile: mobile.trim(),
       area: area.trim() || null,
       services: selectedServices,
-      total_amount:
-        role === "admin" && totalAmount ? parseFloat(totalAmount) : null,
+      total_amount: totalAmount,
       created_by: user.id,
     };
 
@@ -104,13 +138,22 @@ export default function PatientsPage() {
       return;
     }
 
-    setName("");
-    setAge("");
-    setMobile("");
-    setArea("");
-    setSelectedServices([]);
-    setTotalAmount("");
-    loadPatients();
+    await loadPatients();
+    closeModal();
+  }
+
+  async function loadPatients() {
+    const { data, error: patientsError } = await supabase
+      .from("patients")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (patientsError) {
+      setError("Failed to load patients");
+      return;
+    }
+
+    setPatients(data || []);
   }
 
   async function handleDelete(id) {
@@ -123,15 +166,16 @@ export default function PatientsPage() {
 
     if (deleteError) {
       setError("Failed to delete patient");
-    } else {
-      loadPatients();
+      return;
     }
+
+    loadPatients();
   }
 
   function formatDate(dateString) {
     if (!dateString) return "";
-    const d = new Date(dateString);
-    return d.toLocaleDateString("en-IN");
+    const date = new Date(dateString);
+    return date.toLocaleDateString("en-IN");
   }
 
   if (loading) {
@@ -143,155 +187,66 @@ export default function PatientsPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-4 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-5xl space-y-6 p-4">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-slate-800">Patients</h2>
-        <Link
-          href="/dashboard"
-          className="text-sm text-slate-600 hover:text-slate-800 underline"
-        >
-          Back to Dashboard
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/dashboard"
+            className="text-sm text-slate-600 underline hover:text-slate-800"
+          >
+            Back to Dashboard
+          </Link>
+          <button
+            type="button"
+            onClick={openModal}
+            className="rounded bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
+          >
+            Add Patient
+          </button>
+        </div>
       </div>
 
       {error && (
-        <p className="text-red-600 text-sm bg-red-50 p-3 rounded border border-red-100">
+        <p className="rounded border border-red-100 bg-red-50 p-3 text-sm text-red-600">
           {error}
         </p>
       )}
 
-      {/* Add Form */}
-      <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-4">
-        <h3 className="font-semibold text-slate-800">Add Patient</h3>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1 text-gray-700">
-                Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1 text-gray-700">
-                Age
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1 text-gray-700">
-                Mobile <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1 text-gray-700">
-                Area
-              </label>
-              <input
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium mb-2 text-gray-700">
-              Services
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {SERVICES.map((service) => (
-                <button
-                  key={service}
-                  type="button"
-                  onClick={() => toggleService(service)}
-                  className={`text-xs px-3 py-1.5 rounded border transition-colors ${
-                    selectedServices.includes(service)
-                      ? "bg-slate-800 text-white border-slate-800"
-                      : "bg-white text-gray-700 border-gray-300 hover:border-gray-400"
-                  }`}
-                >
-                  {service}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {role === "admin" && (
-            <div>
-              <label className="block text-sm font-medium mb-1 text-gray-700">
-                Total Amount
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
-                className="w-full sm:w-48 rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-              />
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full sm:w-auto rounded bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-          >
-            {submitting ? "Saving..." : "Add Patient"}
-          </button>
-        </form>
-      </div>
-
-      {/* List */}
       <div className="space-y-3">
         <h3 className="font-semibold text-slate-800">Patient List</h3>
 
         {patients.length === 0 ? (
-          <p className="text-gray-500 text-sm">No patients found.</p>
+          <p className="text-sm text-gray-500">No patients found.</p>
         ) : (
           <div className="space-y-3">
             {patients.map((patient) => (
               <div
                 key={patient.id}
-                className="bg-white border border-gray-200 rounded-lg p-4 space-y-2"
+                className="space-y-2 rounded-lg border border-gray-200 bg-white p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-medium text-slate-800 truncate">
+                    <p className="truncate font-medium text-slate-800">
                       {patient.name}
                     </p>
                     <p className="text-sm text-gray-500">{patient.mobile}</p>
                   </div>
-                  <div className="flex gap-2 shrink-0">
+
+                  <div className="flex shrink-0 gap-2">
                     <a
                       href={`https://wa.me/91${patient.mobile}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs bg-green-600 text-white px-3 py-1.5 rounded hover:bg-green-700 font-medium"
+                      className="rounded bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700"
                     >
                       WhatsApp
                     </a>
-                    {role === "admin" && (
+                    {isAdmin && (
                       <button
+                        type="button"
                         onClick={() => handleDelete(patient.id)}
-                        className="text-xs bg-red-600 text-white px-3 py-1.5 rounded hover:bg-red-700 font-medium"
+                        className="rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
                       >
                         Delete
                       </button>
@@ -303,12 +258,12 @@ export default function PatientsPage() {
                   {(patient.services || []).length === 0 ? (
                     <span className="text-xs text-gray-400">No services</span>
                   ) : (
-                    patient.services.map((s) => (
+                    patient.services.map((service) => (
                       <span
-                        key={s}
-                        className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded"
+                        key={service}
+                        className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
                       >
-                        {s}
+                        {service}
                       </span>
                     ))
                   )}
@@ -318,7 +273,7 @@ export default function PatientsPage() {
                   <span className="text-gray-500">
                     {formatDate(patient.created_at)}
                   </span>
-                  {role === "admin" && patient.total_amount != null && (
+                  {isAdmin && patient.total_amount != null && (
                     <span className="font-medium text-slate-800">
                       ₹{Number(patient.total_amount).toFixed(2)}
                     </span>
@@ -329,7 +284,114 @@ export default function PatientsPage() {
           </div>
         )}
       </div>
+
+      {isAddModalOpen && (
+        <Modal title="Add Patient" onClose={closeModal}>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Age
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Mobile <span className="text-red-500">*</span>
+                </label>
+                <input
+                  required
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Area
+                </label>
+                <input
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
+                />
+              </div>
+            </div>
+
+            <ServiceSelector
+              selectedServices={selectedServices}
+              onToggle={toggleService}
+            />
+
+            {isAdmin && (
+              <div className="rounded border border-gray-200 bg-gray-50 p-3">
+                <p className="text-sm text-gray-500">Auto total</p>
+                <p className="text-xl font-bold text-slate-800">
+                  ₹{totalAmount.toFixed(2)}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+              >
+                {submitting ? "Saving..." : "Save Patient"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
 
+// Component that reads search params and passes to PatientsContent
+function PatientsPageInner() {
+  const searchParams = useSearchParams();
+  const isAddModalOpen = searchParams.get("add") === "1";
+  
+  return <PatientsContent isAddModalOpen={isAddModalOpen} />;
+}
+
+// Main export with Suspense boundary
+export default function PatientsPage() {
+  return (
+    <Suspense fallback={
+      <div className="flex items-center justify-center p-12">
+        <p className="text-gray-500">Loading...</p>
+      </div>
+    }>
+      <PatientsPageInner />
+    </Suspense>
+  );
+}

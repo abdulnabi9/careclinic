@@ -1,16 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import PasswordField from "@/components/PasswordField";
 import { createWorker } from "./actions";
 
 export default function WorkersPage() {
   const router = useRouter();
-  const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
-
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,7 +21,10 @@ export default function WorkersPage() {
     let mounted = true;
 
     async function init() {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
       if (!session) {
         router.replace("/login");
         return;
@@ -36,13 +38,11 @@ export default function WorkersPage() {
 
       if (!mounted) return;
 
-      const userRole = userData?.role ?? "worker";
-      if (userRole !== "admin") {
+      if (userData?.role !== "admin") {
         router.replace("/dashboard");
         return;
       }
 
-      setRole(userRole);
       setLoading(false);
     }
 
@@ -69,15 +69,16 @@ export default function WorkersPage() {
 
     if (result.error) {
       setError(result.error);
-    } else {
-      setSuccess("Worker created successfully");
-      setName("");
-      setEmail("");
-      setPassword("");
+      return;
     }
+
+    setSuccess("Worker created successfully");
+    setName("");
+    setEmail("");
+    setPassword("");
   }
 
- if (loading) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center p-12">
         <p className="text-gray-500">Loading...</p>
@@ -86,33 +87,34 @@ export default function WorkersPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-4 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-5xl space-y-6 p-4">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-slate-800">Manage Workers</h2>
         <Link
           href="/dashboard"
-          className="text-sm text-slate-600 hover:text-slate-800 underline"
+          className="text-sm text-slate-600 underline hover:text-slate-800"
         >
           Back to Dashboard
         </Link>
       </div>
 
       {error && (
-        <p className="text-red-600 text-sm bg-red-50 p-3 rounded border border-red-100">
+        <p className="rounded border border-red-100 bg-red-50 p-3 text-sm text-red-600">
           {error}
         </p>
       )}
+
       {success && (
-        <p className="text-green-700 text-sm bg-green-50 p-3 rounded border border-green-100">
+        <p className="rounded border border-green-100 bg-green-50 p-3 text-sm text-green-700">
           {success}
         </p>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-4 max-w-md">
+      <div className="max-w-md space-y-4 rounded-lg border border-gray-200 bg-white p-4">
         <h3 className="font-semibold text-slate-800">Create Worker</h3>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1 text-gray-700">
+            <label className="mb-1 block text-sm font-medium text-gray-700">
               Name <span className="text-red-500">*</span>
             </label>
             <input
@@ -122,8 +124,9 @@ export default function WorkersPage() {
               className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
             />
           </div>
+
           <div>
-            <label className="block text-sm font-medium mb-1 text-gray-700">
+            <label className="mb-1 block text-sm font-medium text-gray-700">
               Email <span className="text-red-500">*</span>
             </label>
             <input
@@ -134,19 +137,16 @@ export default function WorkersPage() {
               className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1 text-gray-700">
-              Password <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
-            />
-          </div>
+
+          <PasswordField
+            label="Password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+
           <button
             type="submit"
             disabled={submitting}

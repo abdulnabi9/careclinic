@@ -14,13 +14,16 @@ const supabaseAdmin = createClient(
 );
 
 export async function createWorker({ email, password, name }) {
-  if (!email || !password || !name) {
+  const trimmedEmail = email?.trim();
+  const trimmedName = name?.trim();
+
+  if (!trimmedEmail || !password || !trimmedName) {
     return { error: "All fields are required" };
   }
 
   const { data: authData, error: authError } =
     await supabaseAdmin.auth.admin.createUser({
-      email,
+      email: trimmedEmail,
       password,
       email_confirm: true,
     });
@@ -31,7 +34,8 @@ export async function createWorker({ email, password, name }) {
 
   const { error: dbError } = await supabaseAdmin.from("users").insert({
     id: authData.user.id,
-    email,
+    name: trimmedName,
+    email: trimmedEmail,
     role: "worker",
   });
 

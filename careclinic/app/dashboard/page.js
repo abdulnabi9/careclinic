@@ -8,7 +8,8 @@ import { supabase } from "@/lib/supabaseClient";
 export default function DashboardPage() {
   const router = useRouter();
   const [role, setRole] = useState(null);
-  const [stats, setStats] = useState({ today: 0, month: 0, total: 0 });
+  const [patientStats, setPatientStats] = useState({ today: 0, month: 0, total: 0 });
+  const [revenueStats, setRevenueStats] = useState({ today: 0, month: 0, total: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function DashboardPage() {
       today.setHours(0, 0, 0, 0);
       const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 
+      // Patient counts
       const { count: total } = await supabase
         .from("patients")
         .select("*", { count: "exact", head: true });
@@ -48,13 +50,45 @@ export default function DashboardPage() {
         .select("*", { count: "exact", head: true })
         .gte("created_at", monthStart.toISOString());
 
+      // Revenue stats (admin only)
+      const isAdmin = userData?.role === "admin";
+      
+      let todayRevenue = 0, monthRevenue = 0, totalRevenue = 0;
+      
+      if (isAdmin) {
+        const { data: todayRevData } = await supabase
+          .from("patients")
+          .select("total_amount")
+          .gte("created_at", today.toISOString());
+        
+        const { data: monthRevData } = await supabase
+          .from("patients")
+          .select("total_amount")
+          .gte("created_at", monthStart.toISOString());
+        
+        const { data: totalRevData } = await supabase
+          .from("patients")
+          .select("total_amount");
+
+        todayRevenue = todayRevData?.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0) || 0;
+        monthRevenue = monthRevData?.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0) || 0;
+        totalRevenue = totalRevData?.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0) || 0;
+      }
+
       if (!mounted) return;
 
-      setStats({
+      setPatientStats({
         today: todayCount || 0,
         month: monthCount || 0,
         total: total || 0,
       });
+
+      setRevenueStats({
+        today: todayRevenue,
+        month: monthRevenue,
+        total: totalRevenue,
+      });
+
       setLoading(false);
     }
 
@@ -84,28 +118,61 @@ export default function DashboardPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <p className="text-sm text-gray-500 mb-1">Today</p>
-          <p className="text-3xl font-bold text-slate-800">{stats.today}</p>
-        </div>
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <p className="text-sm text-gray-500 mb-1">This Month</p>
-          <p className="text-3xl font-bold text-slate-800">{stats.month}</p>
-        </div>
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <p className="text-sm text-gray-500 mb-1">Total Patients</p>
-          <p className="text-3xl font-bold text-slate-800">{stats.total}</p>
+      {/* Patient Statistics */}
+      <div>
+        <h3 className="text-sm font-semibold text-gray-600 mb-3">Patient Statistics</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white border border-gray-200 rounded-lg p-4">
+            <p className="text-sm text-gray-500 mb-1">Today</p>
+            <p className="text-3xl font-bold text-slate-800">{patientStats.today}</p>
+          </div>
+          <div className="bg-white border border-gray-200 rounded-lg p-4">
+            <p className="text-sm text-gray-500 mb-1">This Month</p>
+            <p className="text-3xl font-bold text-slate-800">{patientStats.month}</p>
+          </div>
+          <div className="bg-white border border-gray-200 rounded-lg p-4">
+            <p className="text-sm text-gray-500 mb-1">Total Patients</p>
+            <p className="text-3xl font-bold text-slate-800">{patientStats.total}</p>
+          </div>
         </div>
       </div>
 
-      <div className="flex gap-3">
+      {/* Revenue Statistics (Admin Only) */}
+      {role === "admin" && (
+        <div>
+          <h3 className="text-sm font-semibold text-gray-600 mb-3">Revenue</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500 mb-1">Today</p>
+              <p className="text-3xl font-bold text-slate-800">₹{revenueStats.today.toFixed(2)}</p>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500 mb-1">This Month</p>
+              <p className="text-3xl font-bold text-slate-800">₹{revenueStats.month.toFixed(2)}</p>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500 mb-1">Total Revenue</p>
+              <p className="text-3xl font-bold text-slate-800">₹{revenueStats.total.toFixed(2)}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3">
         <Link
           href="/patients"
           className="inline-block rounded bg-slate-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700"
         >
           Manage Patients
         </Link>
+        {role === "admin" && (
+          <Link
+            href="/workers"
+            className="inline-block rounded bg-slate-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700"
+          >
+            Manage Workers
+          </Link>
+        )}
       </div>
     </div>
   );

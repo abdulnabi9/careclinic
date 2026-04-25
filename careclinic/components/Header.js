@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -9,17 +9,39 @@ export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState(null);
+  const [role, setRole] = useState(null);
 
   useEffect(() => {
     let mounted = true;
 
+    async function loadUserRole(sessionUser) {
+      if (!sessionUser) {
+        if (mounted) setRole(null);
+        return;
+      }
+
+      const { data } = await supabase
+        .from("users")
+        .select("role")
+        .eq("id", sessionUser.id)
+        .single();
+
+      if (mounted) {
+        setRole(data?.role ?? "worker");
+      }
+    }
+
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (mounted) setUser(session?.user ?? null);
+      if (!mounted) return;
+      setUser(session?.user ?? null);
+      loadUserRole(session?.user ?? null);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        if (mounted) setUser(session?.user ?? null);
+        if (!mounted) return;
+        setUser(session?.user ?? null);
+        loadUserRole(session?.user ?? null);
       }
     );
 
@@ -38,21 +60,46 @@ export default function Header() {
   if (pathname === "/login") return null;
 
   return (
-    <header className="bg-slate-800 text-white p-4">
-      <div className="max-w-5xl mx-auto flex items-center justify-between">
+    <header className="bg-slate-800 text-white">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4">
         <Link href="/dashboard" className="text-lg font-bold">
           CareClinic
         </Link>
+
         {user && (
-          <button
-            onClick={handleLogout}
-            className="text-sm bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded"
-          >
-            Logout
-          </button>
+          <div className="flex items-center gap-2">
+            <nav className="flex items-center gap-1 text-sm">
+              <Link
+                href="/dashboard"
+                className="rounded px-3 py-1.5 text-white/90 hover:bg-slate-700"
+              >
+                Dashboard
+              </Link>
+              <Link
+                href="/patients"
+                className="rounded px-3 py-1.5 text-white/90 hover:bg-slate-700"
+              >
+                Patients
+              </Link>
+              {role === "admin" && (
+                <Link
+                  href="/workers"
+                  className="rounded px-3 py-1.5 text-white/90 hover:bg-slate-700"
+                >
+                  Workers
+                </Link>
+              )}
+            </nav>
+
+            <button
+              onClick={handleLogout}
+              className="rounded bg-slate-700 px-3 py-1.5 text-sm hover:bg-slate-600"
+            >
+              Logout
+            </button>
+          </div>
         )}
       </div>
     </header>
   );
 }
-
